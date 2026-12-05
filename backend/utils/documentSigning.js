@@ -2130,6 +2130,54 @@ const verifyPdfSignature =
 // EXPORTS
 // =========================================================
 
+// =========================================================
+// EXTRACT VERIFICATION ID FROM PDF
+// =========================================================
+//
+// Reads the system-issued verification ID from the PDF.
+// 1) /ExpenseTrackerID  (dedicated Info key, covered by signature)
+// 2) /Reason            (signature dictionary, older PDFs)
+// Returns null when the file carries no system ID.
+
+const PDF_VERIFICATION_ID_RE = /EXP-\d{4}-[A-F0-9]{12}/i;
+
+const decodePdfStringValue = (literal, hex) => {
+  if (literal !== undefined) return literal;
+
+  const bytes = Buffer.from(hex.replace(/\s+/g, ""), "hex");
+
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return Buffer.from(bytes.subarray(2)).swap16().toString("utf16le");
+  }
+
+  return bytes.toString("latin1");
+};
+
+const readPdfKey = (raw, key) => {
+  const match = raw.match(
+    new RegExp(`\\/${key}\\s*(?:\\(([^)]*)\\)|<([0-9A-Fa-f\\s]+)>)`)
+  );
+
+  return match
+    ? decodePdfStringValue(match[1], match[2])
+    : null;
+};
+
+const extractVerificationIdFromPdf = (pdfBuffer) => {
+  if (!Buffer.isBuffer(pdfBuffer)) return null;
+
+  const raw = pdfBuffer.toString("latin1");
+
+  for (const key of ["ExpenseTrackerID", "Reason"]) {
+    const value = readPdfKey(raw, key);
+    const id = value && value.match(PDF_VERIFICATION_ID_RE);
+
+    if (id) return id[0].toUpperCase();
+  }
+
+  return null;
+};
+
 module.exports = {
   createDocumentHash,
 
@@ -2148,6 +2196,8 @@ module.exports = {
   verifyPdfSignature,
 
   extractPdfSignature,
+
+  extractVerificationIdFromPdf,
 
   diagnoseEd25519Keys,
 };
